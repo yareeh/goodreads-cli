@@ -1,0 +1,29 @@
+# Dependabot version updates. Security (CVE) updates are enabled separately in
+# the repo settings (Dependabot alerts + security updates).
+version: 2
+updates:
+  - package-ecosystem: "gomod"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    # Hold back brand-new releases so a compromised version has time to be
+    # detected and yanked before a PR opens.
+    cooldown:
+      default-days: 3
+      semver-major-days: 7
+    groups:
+      go-minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 3
+      semver-major-days: 7
+    groups:
+      actions-minor-and-patch:
+        update-types: ["minor", "patch"]

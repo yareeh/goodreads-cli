@@ -22,3 +22,13 @@ dist/
 
 /tmp
 .env
+
+# Secrets / key material
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+secrets/
