@@ -59,6 +59,20 @@ func resolveBrowserBin() string {
 // user-facing browser; the sandbox guarantees aren't load-bearing here.
 // Disable it on Linux unconditionally and let GOODREADS_BROWSER_SANDBOX=1
 // force it back on for the cases where it actually works.
+// stepTimeout bounds every browser step that has no natural end (open a
+// page, navigate, wait for load). Without it a stuck page hangs the CLI for
+// good and the caller can only kill it on its own timeout.
+const stepTimeout = 30 * time.Second
+
+// stableCap bounds the wait for the network to go idle.
+const stableCap = 15 * time.Second
+
+// waitStable waits for the page to settle but never longer than limit, and
+// never panics: a page that does not settle is read as it is.
+func waitStable(page *rod.Page, limit time.Duration) {
+	_ = page.Timeout(limit).WaitStable(300 * time.Millisecond)
+}
+
 func NewBrowser(headless bool) (*Browser, error) {
 	l := launcher.New().
 		Headless(headless)
@@ -78,20 +92,21 @@ func NewBrowser(headless bool) (*Browser, error) {
 		return nil, fmt.Errorf("failed to connect to browser: %w", err)
 	}
 
-	page, err := browser.Page(proto.TargetCreateTarget{URL: "https://www.goodreads.com"})
+	page, err := browser.Timeout(stepTimeout).Page(proto.TargetCreateTarget{URL: "https://www.goodreads.com"})
 	if err != nil {
 		browser.MustClose()
 		return nil, fmt.Errorf("failed to open page: %w", err)
 	}
-	page.MustWaitStable()
+	waitStable(page, stableCap)
 
 	b := &Browser{Rod: browser, Page: page, Log: NewInteractionLog(), Headless: headless}
 	b.Log.Record("browser_launch", map[string]any{"headless": headless}, nil)
 
 	if err := b.LoadCookies(); err == nil {
 		// Reload page with cookies applied
-		page.MustNavigate("https://www.goodreads.com")
-		page.MustWaitStable()
+		if err := page.Timeout(stepTimeout).Navigate("https://www.goodreads.com"); err == nil {
+			waitStable(page, stableCap)
+		}
 	}
 
 	return b, nil
@@ -115,11 +130,11 @@ func (b *Browser) Close() {
 // auto-reload before returning ErrAWSWAFChallenge.
 func (b *Browser) FetchRenderedHTML(url string) (string, error) {
 	b.Log.Record("navigate", map[string]any{"url": url, "via": "browser"}, nil)
-	if err := b.Page.Navigate(url); err != nil {
+	if err := b.Page.Timeout(stepTimeout).Navigate(url); err != nil {
 		b.Log.Record("navigate_error", map[string]any{"url": url}, err)
 		return "", fmt.Errorf("navigating %s: %w", url, err)
 	}
-	if err := b.Page.WaitLoad(); err != nil {
+	if err := b.Page.Timeout(stepTimeout).WaitLoad(); err != nil {
 		b.Log.Record("wait_load", map[string]any{"url": url}, err)
 	}
 	// MustWaitStable waits for the network to go idle — during a WAF
@@ -127,7 +142,7 @@ func (b *Browser) FetchRenderedHTML(url string) (string, error) {
 	// for stability lands us on the post-challenge page in the common
 	// case. Cap it because a page with continuous polling (analytics,
 	// live-update widgets) never settles.
-	b.Page.Timeout(15 * time.Second).MustWaitStable()
+	waitStable(b.Page, stableCap)
 
 	html, err := b.Page.HTML()
 	if err != nil {
