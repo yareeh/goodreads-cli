@@ -77,14 +77,66 @@ func ShelveBook(b *Browser, bookID string, shelfName string) (ShelveResult, erro
 		}
 		return result, b.SaveCookies()
 	}
+	// A slow or half-rendered book page (the shelf button never became
+	// clickable, the dialog never opened) fails one attempt, not the whole
+	// operation: the page is loaded again and the state read afresh — if the
+	// first click did land after all, the second attempt finds the book
+	// already on the shelf and succeeds.
+	return retryShelve(shelveAttempts, shelveRetryPause, func(attempt int, err error) {
+		b.Log.Record("shelve_retry", map[string]any{"attempt": attempt, "bookID": bookID, "shelf": shelfName}, err)
+	}, func() (ShelveResult, error) {
+		return shelveOnce(b, bookID, shelfName)
+	})
+}
 
+// How long to wait for the book page's shelf controls. A slow page (Goodreads
+// behind the AWS WAF challenge) needs far more than the 4-5 s the first
+// versions allowed: "no visible element … became clickable within 5s" failed
+// real runs although the page rendered a few seconds later.
+const (
+	shelfButtonWait = 20 * time.Second // the shelf button exists on the page
+	openerWait      = 15 * time.Second // the opener / chevron is visible and clickable
+	optionWait      = 8 * time.Second  // the dialog's target option renders after the click
+)
+
+// shelveAttempts is how many times a whole shelving is tried; shelveRetryPause
+// the wait before the next try.
+const (
+	shelveAttempts   = 2
+	shelveRetryPause = 3 * time.Second
+)
+
+// retryShelve runs op up to `attempts` times, stopping at the first success.
+// failed(n, err) is told about each failed attempt that will be retried.
+// The last error is returned when every attempt fails.
+func retryShelve(attempts int, pause time.Duration, failed func(attempt int, err error), op func() (ShelveResult, error)) (ShelveResult, error) {
+	var res ShelveResult
+	var err error
+	for attempt := 1; attempt <= attempts; attempt++ {
+		res, err = op()
+		if err == nil {
+			return res, nil
+		}
+		if attempt < attempts {
+			if failed != nil {
+				failed(attempt, err)
+			}
+			time.Sleep(pause)
+		}
+	}
+	return res, err
+}
+
+// shelveOnce is one attempt at putting the book on a reading-status shelf.
+func shelveOnce(b *Browser, bookID string, shelfName string) (ShelveResult, error) {
+	result := ShelveResult{BookID: bookID, Shelf: shelfName}
 	url := fmt.Sprintf("https://www.goodreads.com/book/show/%s", bookID)
 	b.Log.Record("navigate", map[string]any{"url": url, "bookID": bookID, "shelf": shelfName}, nil)
 	b.Page.MustNavigate(url)
 	b.Page.MustWaitStable()
 
 	// Check if the book is already shelved
-	editBtn, err := b.Page.Timeout(10 * time.Second).Element(
+	editBtn, err := b.Page.Timeout(shelfButtonWait).Element(
 		`button[aria-label*="Tap to edit shelf"], button.Button--wtr`,
 	)
 	b.Log.Record("find_shelf_button", map[string]any{"selector": `button[aria-label*="Tap to edit shelf"], button.Button--wtr`}, err)
@@ -190,11 +242,11 @@ func openDialogAndSelect(b *Browser, alreadyShelved bool, targetLabel string) er
 	time.Sleep(500 * time.Millisecond)
 
 	const dialogOpenAttempts = 3
-	const perAttemptOptionWait = 4 * time.Second
+	const perAttemptOptionWait = optionWait
 
 	var lastErr error
 	for attempt := 1; attempt <= dialogOpenAttempts; attempt++ {
-		_, chevErr := clickFirstVisible(b, chevronSelectors, 5*time.Second)
+		_, chevErr := clickFirstVisible(b, chevronSelectors, openerWait)
 		b.Log.Record("click_dialog_opener", map[string]any{
 			"attempt":        attempt,
 			"alreadyShelved": alreadyShelved,
@@ -207,7 +259,7 @@ func openDialogAndSelect(b *Browser, alreadyShelved bool, targetLabel string) er
 				if _, mainErr := clickFirstVisible(
 					b,
 					[]string{`button[aria-label*="Tap to edit shelf"]`, `button.Button--wtr`},
-					5*time.Second,
+					openerWait,
 				); mainErr != nil {
 					return fmt.Errorf("could not click any shelf-opener button: %w", mainErr)
 				}

@@ -86,6 +86,10 @@ a book on no shelf is added (`Added to 'want-to-read'`). "Added" is the day the 
 of your shelves, read from your review page's Reading Progress timeline (best effort: when it cannot be
 read the date is left out; the shelving itself is never failed by it).
 
+Slow pages are tolerated: the shelf button is waited for up to 15-20 s, and a failed shelving is
+tried once more after reloading the book page (if the first click had landed after all, the second
+look finds the book already on the shelf).
+
 `--json` prints one object on stdout (progress goes to stderr), for scripts:
 
 ```

@@ -33,7 +33,7 @@ func RemoveFromShelf(b *Browser, bookID string) (removed bool, err error) {
 	b.Page.MustNavigate(url)
 	b.Page.MustWaitStable()
 
-	btn, err := b.Page.Timeout(10 * time.Second).Element(
+	btn, err := b.Page.Timeout(shelfButtonWait).Element(
 		`button[aria-label*="Tap to edit shelf"], button[aria-label*="Tap to shelve book"], button.Button--wtr`,
 	)
 	if err != nil {
@@ -49,7 +49,7 @@ func RemoveFromShelf(b *Browser, bookID string) (removed bool, err error) {
 
 	// Open the dialog with the main button of the shelved state; its option
 	// list ends with "Remove from my shelf".
-	if _, err := clickFirstVisible(b, []string{`button[aria-label*="Tap to edit shelf"]`}, 5*time.Second); err != nil {
+	if _, err := clickFirstVisible(b, []string{`button[aria-label*="Tap to edit shelf"]`}, openerWait); err != nil {
 		saveDebugArtifacts(b)
 		return false, fmt.Errorf("could not open the shelf dialog: %w", err)
 	}

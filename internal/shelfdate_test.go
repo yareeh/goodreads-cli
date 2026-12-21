@@ -2,6 +2,8 @@ package internal
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -99,5 +101,37 @@ func TestIsOnShelf(t *testing.T) {
 	}
 	if isOnTargetShelf("Want to Read", "Want to Read") {
 		t.Error("an unshelved button is not 'already there'")
+	}
+}
+
+func TestRetryShelveTriesAgainAndKeepsTheLastError(t *testing.T) {
+	calls := 0
+	var seen []int
+	res, err := retryShelve(2, 0, func(attempt int, err error) { seen = append(seen, attempt) }, func() (ShelveResult, error) {
+		calls++
+		if calls == 1 {
+			return ShelveResult{}, errors.New("shelf button not clickable")
+		}
+		return ShelveResult{BookID: "1", Shelf: "read", AlreadyShelved: true}, nil
+	})
+	if err != nil || calls != 2 || !res.AlreadyShelved {
+		t.Fatalf("want success on the 2nd try, got res=%+v err=%v calls=%d", res, err, calls)
+	}
+	if len(seen) != 1 || seen[0] != 1 {
+		t.Errorf("the failed first attempt must be reported once, got %v", seen)
+	}
+
+	calls = 0
+	_, err = retryShelve(2, 0, nil, func() (ShelveResult, error) {
+		calls++
+		return ShelveResult{}, fmt.Errorf("attempt %d failed", calls)
+	})
+	if calls != 2 || err == nil || err.Error() != "attempt 2 failed" {
+		t.Errorf("want 2 calls and the last error, got calls=%d err=%v", calls, err)
+	}
+
+	calls = 0
+	if _, err := retryShelve(2, 0, nil, func() (ShelveResult, error) { calls++; return ShelveResult{}, nil }); err != nil || calls != 1 {
+		t.Errorf("a success must not be retried: calls=%d err=%v", calls, err)
 	}
 }
