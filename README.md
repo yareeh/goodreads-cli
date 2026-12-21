@@ -79,6 +79,22 @@ case-insensitively); a name you don't have is an error, so a typo never
 creates a new shelf. Create new shelves on Goodreads first. The command
 succeeds only once the book is listed on the target shelf.
 
+A book that is **already on the target shelf is a success**, not an error: nothing is clicked and the
+command says when it was added (`Already on 'want-to-read' (added 2018-03-04)`). A book on another
+reading-status shelf is moved (`Moved from 'Want to Read' to 'currently-reading' (added 2018-03-04)`);
+a book on no shelf is added (`Added to 'want-to-read'`). "Added" is the day the book first went on any
+of your shelves, read from your review page's Reading Progress timeline (best effort: when it cannot be
+read the date is left out; the shelving itself is never failed by it).
+
+`--json` prints one object on stdout (progress goes to stderr), for scripts:
+
+```
+{"book_id":"35412097","shelf":"want-to-read","already_shelved":true,"date_added":"2018-03-04"}
+```
+
+`previous_shelf` (display name, e.g. `Want to Read`) is present when the book was moved. `new` and
+`finished` take `--json` too.
+
 ### Start reading a book
 
 ```

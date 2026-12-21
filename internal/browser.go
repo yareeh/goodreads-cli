@@ -203,10 +203,15 @@ func (b *Browser) ListShelf(shelfName string) ([]Book, error) {
 	})
 }
 
+// loggedInWait is how long IsLoggedIn waits for the signed-in navigation to
+// render. The home page comes through the AWS WAF challenge, which can take
+// several seconds: a 3 s wait reported "not logged in" for a valid session.
+const loggedInWait = 20 * time.Second
+
 // IsLoggedIn checks if the user is logged in by looking for user-specific elements.
 func (b *Browser) IsLoggedIn() bool {
 	// Look for the user nav dropdown that appears when logged in
-	el, err := b.Page.Timeout(3 * time.Second).Element(`a[href*="/user/show/"], .dropdown--profileMenu, .siteHeader__personal a[href*="/review/list"]`)
+	el, err := b.Page.Timeout(loggedInWait).Element(`a[href*="/user/show/"], .dropdown--profileMenu, .siteHeader__personal a[href*="/review/list"]`)
 	return err == nil && el != nil
 }
 

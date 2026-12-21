@@ -55,15 +55,27 @@ func shelfClickJS(label string) string {
 // dialog; any other name must be one of the user's own shelves and goes
 // through addToCustomShelf.
 func AddToShelf(b *Browser, bookID string, shelfName string) error {
+	_, err := ShelveBook(b, bookID, shelfName)
+	return err
+}
+
+// ShelveBook is AddToShelf with a report of what happened. A book already on
+// the target shelf is a success, not an error: nothing is clicked and the
+// result carries the day it was added. A book on another reading-status shelf
+// is moved and the result names the shelf it came from. DateAdded is the day
+// the book first went on any of the user's shelves (today for a book that was
+// on none), read from the book's review page.
+func ShelveBook(b *Browser, bookID string, shelfName string) (ShelveResult, error) {
 	shelfName = strings.TrimSpace(shelfName)
+	result := ShelveResult{BookID: bookID, Shelf: shelfName}
 	if shelfName == "" {
-		return fmt.Errorf("shelf name cannot be empty")
+		return result, fmt.Errorf("shelf name cannot be empty")
 	}
 	if !isBuiltinShelf(shelfName) {
 		if err := addToCustomShelf(b, bookID, shelfName); err != nil {
-			return err
+			return result, err
 		}
-		return b.SaveCookies()
+		return result, b.SaveCookies()
 	}
 
 	url := fmt.Sprintf("https://www.goodreads.com/book/show/%s", bookID)
@@ -78,7 +90,7 @@ func AddToShelf(b *Browser, bookID string, shelfName string) error {
 	b.Log.Record("find_shelf_button", map[string]any{"selector": `button[aria-label*="Tap to edit shelf"], button.Button--wtr`}, err)
 	if err != nil {
 		saveDebugArtifacts(b)
-		return fmt.Errorf("could not find shelf button on book page: %w", err)
+		return result, fmt.Errorf("could not find shelf button on book page: %w", err)
 	}
 
 	ariaLabel, _ := editBtn.Attribute("aria-label")
@@ -94,9 +106,22 @@ func AddToShelf(b *Browser, bookID string, shelfName string) error {
 		label = shelfName
 	}
 
+	// Already on the target shelf: nothing to do, and not an error. (The
+	// dialog has no "add" to click for it, so the old flow failed here with
+	// "could not find shelf option".) Report the day it was added instead.
+	if alreadyShelved && isOnTargetShelf(derefString(ariaLabel), label) {
+		result.AlreadyShelved = true
+		result.DateAdded = b.dateAdded(bookID)
+		b.Log.Record("already_on_shelf", map[string]any{"shelf": label, "dateAdded": result.DateAdded}, nil)
+		return result, b.SaveCookies()
+	}
+	if alreadyShelved {
+		result.PreviousShelf = parseShelvedAriaLabel(derefString(ariaLabel))
+	}
+
 	if err := openDialogAndSelect(b, alreadyShelved, label); err != nil {
 		saveDebugArtifacts(b)
-		return fmt.Errorf("could not find shelf option '%s' in dialog: %w", shelfName, err)
+		return result, fmt.Errorf("could not find shelf option '%s' in dialog: %w", shelfName, err)
 	}
 	b.Page.MustWaitStable()
 
@@ -113,11 +138,18 @@ func AddToShelf(b *Browser, bookID string, shelfName string) error {
 		b.Page.MustWaitStable()
 		if err2 := verifyShelf(b, label); err2 != nil {
 			saveDebugArtifacts(b)
-			return err2
+			return result, err2
 		}
 	}
 
-	return b.SaveCookies()
+	// A book that was on no shelf is added today; one that was moved keeps
+	// the day it first went on a shelf (best effort: read from its review page).
+	if result.PreviousShelf == "" {
+		result.DateAdded = time.Now().Format("2006-01-02")
+	} else {
+		result.DateAdded = b.dateAdded(bookID)
+	}
+	return result, b.SaveCookies()
 }
 
 // openDialogAndSelect opens the shelf-picker dialog and clicks the option whose
@@ -386,10 +418,12 @@ func parseShelvedAriaLabel(label string) string {
 
 // MarkCurrentlyReading adds a book to the "currently-reading" shelf.
 func MarkCurrentlyReading(b *Browser, bookID string) error {
-	return AddToShelf(b, bookID, "currently-reading")
+	_, err := ShelveBook(b, bookID, "currently-reading")
+	return err
 }
 
 // MarkRead adds a book to the "read" shelf.
 func MarkRead(b *Browser, bookID string) error {
-	return AddToShelf(b, bookID, "read")
+	_, err := ShelveBook(b, bookID, "read")
+	return err
 }

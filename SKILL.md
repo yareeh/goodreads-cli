@@ -58,6 +58,10 @@ The reading-status shelves are `want-to-read`, `currently-reading`, and
 `read`. Other names select one of the user's own shelves, such as `ebook` or
 `audiobook`; a shelf the user doesn't have is an error (it is never created).
 The command only succeeds once the book is listed on the target shelf.
+A book already on the target shelf is a success, not an error. Add `--json` for a machine-readable
+result: `{"book_id","shelf","already_shelved","previous_shelf"?,"date_added"?}` — `date_added` (YYYY-MM-DD) is the
+day the book first went on any of the user's shelves, `previous_shelf` the shelf it was moved from. `new` and
+`finished` take `--json` too.
 
 ### Mark a book as currently reading
 
