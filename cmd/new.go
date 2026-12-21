@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
-	"github.com/yareeh/goodreads-cli/internal"
 )
 
 var newCmd = &cobra.Command{
@@ -15,27 +14,11 @@ var newCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, args []string) error {
 		bookID := args[0]
 
-		fmt.Println("Launching browser...")
-		browser, err := internal.NewBrowser(!noHeadless)
-		if err != nil {
-			return fmt.Errorf("launching browser: %w", err)
-		}
-		defer browser.Close()
-
-		if !browser.IsLoggedIn() {
-			return fmt.Errorf("not logged in — run 'goodreads login' first")
-		}
-
-		fmt.Printf("Marking book %s as currently reading...\n", bookID)
-		if err := internal.MarkCurrentlyReading(browser, bookID); err != nil {
-			return err
-		}
-
-		fmt.Println("Done!")
-		return nil
+		return runShelve(cmd, bookID, "currently-reading", fmt.Sprintf("Marking book %s as currently reading...", bookID))
 	},
 }
 
 func init() {
+	addShelveJSONFlag(newCmd)
 	rootCmd.AddCommand(newCmd)
 }
